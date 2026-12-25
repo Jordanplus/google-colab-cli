@@ -637,3 +637,9 @@ def test_assign_timeout_reaches_retried_requests(client, mocker, monkeypatch):
 
     assert [c.kwargs["timeout"] for c in get.call_args_list] == [600.0, 600.0]
     assert [c.kwargs["timeout"] for c in post.call_args_list] == [600.0, 600.0]
+
+
+def test_requests_supports_socks5_proxy_adapter():
+    adapter = requests.adapters.HTTPAdapter()
+    manager = adapter.proxy_manager_for("socks5://127.0.0.1:1080")
+    assert manager is not None
