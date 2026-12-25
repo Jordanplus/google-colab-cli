@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-25: Added `--assign-timeout SECONDS` to `colab new` and `colab run`. It sets the HTTP timeout of every `/tun/m/assign` request, including the reconciling GET and each retried POST, and takes precedence over `COLAB_CLI_REQUEST_TIMEOUT`. When omitted, behavior is unchanged. The `ReadTimeout` message now also suggests the flag.
 2026-12-02: `_teardown` now keeps the local session record and logs/prints a retry hint (`colab stop -s <name>`) when `unassign` fails, instead of silently deleting local state and orphaning the VM (discussion #309).
 2026-11-23: Moved CPython `SystemExit` helpers (`_exit_code_from_outputs`, `_make_script_output_hook`) to `commands/execution.py` so `colab exec` and `colab run` share identical exit-code and `stderr` message semantics (including printing non-integer `sys.exit("msg")` messages to `stderr`).
 2026-09-25: Removed keep-alive daemon spawning from session allocation and teardown. `--keep` remains supported and skips unassignment on completion.
@@ -37,6 +38,7 @@ colab run [OPTIONS] SCRIPT [SCRIPT_ARGS]...
 | `--high-mem` | bool | False | Same as `colab new --high-mem` — request high-RAM when supported. |
 | `--keep` | bool | False | Do **not** stop the session after the script finishes. |
 | `--timeout` | float | 30.0 | Seconds to wait without output before failing, so a hung or silent task doesn't block forever. Raise it for long silent tasks; `0` means no limit. |
+| `--assign-timeout` | float | None | HTTP timeout in seconds for allocating the VM (`/tun/m/assign`); `None` keeps `COLAB_CLI_REQUEST_TIMEOUT`, else the session default of 120 s. A TPU can need more, e.g. `--assign-timeout 600`. Separate from `--timeout`, which covers only code execution (seconds without output). |
 
 ### Shebang usage
 With `--keep` and `--gpu` baked into the shebang line, an entire one-file workload becomes:
@@ -86,6 +88,7 @@ If `--keep` is set, the session remains visible in `colab sessions` and `colab s
 8. **`test_run_nonexistent_script_errors_before_assign`** — `colab run does-not-exist.py` MUST exit non-zero **without** calling `client.assign` so users don't burn a VM on a typo.
 9. **`test_run_unassign_called_on_exception_during_execute`** — If `runtime.execute_code` raises, unassign is still called (try/finally guarantee).
 10. **`test_run_teardown_keeps_local_session_when_unassign_fails`** / **`test_run_teardown_keeps_local_session_when_execute_and_unassign_fail`** — If `unassign` raises during teardown, the local session record is kept, `session_terminated` is not logged, and a warning with `colab stop -s <name>` is printed to `stderr` without masking the script's exit status.
+11. **`test_run_assign_timeout_flag`** / **`test_run_assign_timeout_default_is_none`** — `colab run --assign-timeout 600 script.py` calls `client.assign(..., timeout=600.0)`; without the flag `timeout=None`.
 
 ### Integration test (`integration/repro_run_command/test.sh`)
 - Write a tiny script that prints its argv and exits 0.

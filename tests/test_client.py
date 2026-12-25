@@ -553,6 +553,92 @@ def test_issue_request_auth_error_uses_cached_support_for_hint(tmp_path, mock_se
     assert store.load().tunnel_api_supported is False
 
 
+def _assign_responses():
+    get_resp = MagicMock()
+    get_resp.ok = True
+    get_resp.text = ")]}'\n" + json.dumps(
+        {"acc": "NONE", "nbh": "some_nbh", "token": "xsrf_token", "variant": "DEFAULT"}
+    )
+    post_resp = MagicMock()
+    post_resp.ok = True
+    post_resp.text = ")]}'\n" + json.dumps(
+        {
+            "accelerator": "NONE",
+            "endpoint": "new_endpoint",
+            "runtimeProxyInfo": {
+                "token": "proxy_token",
+                "tokenExpiresInSeconds": 3600,
+                "url": "http://backend",
+            },
+            "variant": 0,
+        }
+    )
+    return [get_resp, post_resp]
+
+
+def test_client_assign_passes_timeout_to_both_requests(client, mock_session):
+    """An explicit assign timeout reaches the GET and the POST of /tun/m/assign.
+
+    A TPU assignment can take longer than google-auth's AuthorizedSession
+    default of 120 s; the caller must be able to raise it.
+    """
+    mock_session.request.side_effect = _assign_responses()
+
+    client.assign(uuid.uuid4(), timeout=600.0)
+
+    assert mock_session.request.call_count == 2
+    for call in mock_session.request.call_args_list:
+        assert call.kwargs["timeout"] == 600.0
+
+
+def test_client_assign_without_timeout_keeps_session_default(
+    client, mock_session, monkeypatch
+):
+    """Without a timeout (and without COLAB_CLI_REQUEST_TIMEOUT) the request
+    carries none, so AuthorizedSession's own default (120 s) applies."""
+    monkeypatch.delenv("COLAB_CLI_REQUEST_TIMEOUT", raising=False)
+    mock_session.request.side_effect = _assign_responses()
+
+    client.assign(uuid.uuid4())
+
+    for call in mock_session.request.call_args_list:
+        assert "timeout" not in call.kwargs
+
+
+def test_client_assign_timeout_overrides_env(client, mock_session, monkeypatch):
+    """--assign-timeout beats COLAB_CLI_REQUEST_TIMEOUT for the assignment."""
+    monkeypatch.setenv("COLAB_CLI_REQUEST_TIMEOUT", "300")
+    mock_session.request.side_effect = _assign_responses()
+
+    client.assign(uuid.uuid4(), timeout=600.0)
+
+    for call in mock_session.request.call_args_list:
+        assert call.kwargs["timeout"] == 600.0
+
+
+def test_assign_timeout_reaches_retried_requests(client, mocker, monkeypatch):
+    """After a ReadTimeout, the reconciling GET and the next POST keep the
+    caller's timeout."""
+    monkeypatch.setenv("COLAB_CLI_ASSIGN_RETRIES", "1")
+    monkeypatch.setenv("COLAB_CLI_RETRY_BACKOFF", "0")
+    get = mocker.patch.object(
+        client,
+        "_get_assignment",
+        side_effect=[pending_assignment("first"), pending_assignment("fresh")],
+    )
+    post = mocker.patch.object(
+        client,
+        "_post_assignment",
+        side_effect=[requests.exceptions.ReadTimeout("pending"), MagicMock()],
+    )
+    mocker.patch("time.sleep")
+
+    client.assign(uuid.uuid4(), timeout=600.0)
+
+    assert [c.kwargs["timeout"] for c in get.call_args_list] == [600.0, 600.0]
+    assert [c.kwargs["timeout"] for c in post.call_args_list] == [600.0, 600.0]
+
+
 def test_requests_supports_socks5_proxy_adapter():
     adapter = requests.adapters.HTTPAdapter()
     manager = adapter.proxy_manager_for("socks5://127.0.0.1:1080")

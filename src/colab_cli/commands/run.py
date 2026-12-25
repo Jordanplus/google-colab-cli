@@ -214,6 +214,18 @@ def run_command(
             help="Seconds to wait without output before failing (0 for no limit)",
         ),
     ] = 30.0,
+    assign_timeout: Annotated[
+        Optional[float],
+        typer.Option(
+            "--assign-timeout",
+            help=(
+                "HTTP timeout in seconds for each request that allocates the VM "
+                "(the assignment requests). Default: COLAB_CLI_REQUEST_TIMEOUT "
+                "if set, else the HTTP session default, 120 s; a TPU can take "
+                "longer, e.g. --assign-timeout 600."
+            ),
+        ),
+    ] = None,
     env: Annotated[
         Optional[List[str]],
         typer.Option(
@@ -258,7 +270,11 @@ def run_command(
 
     typer.echo(f"[colab] Creating session '{name}'...", err=True)
     res = assign_runtime(
-        state.client, variant=variant, accelerator=accelerator, shape=shape
+        state.client,
+        variant=variant,
+        accelerator=accelerator,
+        shape=shape,
+        timeout=assign_timeout,
     )
 
     if isinstance(res, PostAssignmentResponse):

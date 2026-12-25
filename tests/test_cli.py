@@ -800,6 +800,27 @@ def test_cli_new_non_400_error_propagates(mock_client, mock_store):
     mock_store.add.assert_not_called()
 
 
+def test_cli_new_assign_timeout_flag(mock_client, mock_store):
+    """`colab new --assign-timeout 600` passes 600 s to the assignment request;
+    without the flag the timeout is None (HTTP session default)."""
+    mock_res = MagicMock()
+    mock_res.__class__ = PostAssignmentResponse
+    mock_res.runtime_proxy_info.token = "t1"
+    mock_res.runtime_proxy_info.url = "u1"
+    mock_res.endpoint = "e1"
+    mock_client.assign.return_value = mock_res
+
+    result = runner.invoke(app, ["new", "--tpu", "v6e1", "--assign-timeout", "600"])
+    assert result.exit_code == 0, result.output
+    _, kwargs = mock_client.assign.call_args
+    assert kwargs["timeout"] == 600.0
+
+    result = runner.invoke(app, ["new"])
+    assert result.exit_code == 0, result.output
+    _, kwargs = mock_client.assign.call_args
+    assert kwargs["timeout"] is None
+
+
 def test_cli_new_412_with_gpu_shows_friendly_error(mock_client, mock_store):
     """A 412 from `assign` (TooManyAssignmentsError) should surface a
     friendly message and exit non-zero, NOT raise a traceback."""
@@ -874,6 +895,7 @@ def test_cli_new_read_timeout_shows_friendly_error(mock_client, mock_store):
     assert "A100" in result.output
     assert "colab sessions" in result.output
     assert "COLAB_CLI_REQUEST_TIMEOUT" in result.output
+    assert "--assign-timeout" in result.output
     mock_store.add.assert_not_called()
 
 

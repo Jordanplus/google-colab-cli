@@ -122,11 +122,20 @@ def assign_runtime(
     variant: Variant,
     accelerator: Accelerator,
     shape: Optional[Shape],
+    timeout: Optional[float] = None,
 ) -> Union[PostAssignmentResponse, Assignment]:
-    """Allocate a runtime via ``client.assign`` with actionable error handling."""
+    """Allocate a runtime via ``client.assign`` with actionable error handling.
+
+    ``timeout`` is the HTTP timeout of each assignment request
+    (``--assign-timeout``); ``None`` keeps the default.
+    """
     try:
         return client.assign(
-            uuid.uuid4(), variant=variant, accelerator=accelerator, shape=shape
+            uuid.uuid4(),
+            variant=variant,
+            accelerator=accelerator,
+            shape=shape,
+            timeout=timeout,
         )
     except TooManyAssignmentsError:
         typer.echo(
@@ -142,7 +151,8 @@ def assign_runtime(
         typer.echo(
             f"[colab] Allocation request for {hardware} timed out. "
             "Run `colab sessions` to check if an assignment succeeded on the "
-            "server, or set COLAB_CLI_REQUEST_TIMEOUT to allow a longer wait.",
+            "server, or pass --assign-timeout (e.g. 600) or set "
+            "COLAB_CLI_REQUEST_TIMEOUT to allow a longer wait.",
             err=True,
         )
         raise typer.Exit(code=1)
@@ -210,6 +220,18 @@ def new(
             ),
         ),
     ] = False,
+    assign_timeout: Annotated[
+        Optional[float],
+        typer.Option(
+            "--assign-timeout",
+            help=(
+                "HTTP timeout in seconds for each request that allocates the VM "
+                "(the assignment requests). Default: COLAB_CLI_REQUEST_TIMEOUT "
+                "if set, else the HTTP session default, 120 s; a TPU can take "
+                "longer, e.g. --assign-timeout 600."
+            ),
+        ),
+    ] = None,
 ):
     """Create a new session"""
     from colab_cli.common import state
@@ -226,7 +248,11 @@ def new(
 
     typer.echo(f"[colab] Creating session '{name}'...")
     res = assign_runtime(
-        state.client, variant=variant, accelerator=accelerator, shape=shape
+        state.client,
+        variant=variant,
+        accelerator=accelerator,
+        shape=shape,
+        timeout=assign_timeout,
     )
 
     if isinstance(res, PostAssignmentResponse):

@@ -819,3 +819,49 @@ def test_run_with_timeout_flag(
     code_calls = mock_runtime.execute_code.call_args_list
     body_call = next(c for c in code_calls if "hello from script" in c.args[0])
     assert body_call.kwargs.get("timeout") == 3600.0
+
+
+def test_run_assign_timeout_flag(
+    mock_client,
+    mock_store,
+    mock_runtime_class,
+    assign_response,
+    script_path,
+):
+    """`colab run --assign-timeout 600` passes 600 s to the assignment request."""
+    mock_client.assign.return_value = assign_response
+    mock_runtime_class.return_value.execute_code.return_value = []
+
+    persisted = {}
+    mock_store.add.side_effect = lambda s: persisted.setdefault("s", s)
+    mock_store.get.side_effect = lambda name: persisted.get("s")
+
+    result = runner.invoke(
+        app, ["run", "--tpu", "v6e1", "--assign-timeout", "600", str(script_path)]
+    )
+    assert result.exit_code == 0, result.output
+
+    _, kwargs = mock_client.assign.call_args
+    assert kwargs["timeout"] == 600.0
+
+
+def test_run_assign_timeout_default_is_none(
+    mock_client,
+    mock_store,
+    mock_runtime_class,
+    assign_response,
+    script_path,
+):
+    """Without --assign-timeout the assignment keeps the HTTP session default."""
+    mock_client.assign.return_value = assign_response
+    mock_runtime_class.return_value.execute_code.return_value = []
+
+    persisted = {}
+    mock_store.add.side_effect = lambda s: persisted.setdefault("s", s)
+    mock_store.get.side_effect = lambda name: persisted.get("s")
+
+    result = runner.invoke(app, ["run", str(script_path)])
+    assert result.exit_code == 0, result.output
+
+    _, kwargs = mock_client.assign.call_args
+    assert kwargs["timeout"] is None

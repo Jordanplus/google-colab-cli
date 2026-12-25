@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-25: Added `--assign-timeout SECONDS` to `colab new` and `colab run`. It sets the HTTP timeout of every `/tun/m/assign` request, including the reconciling GET and each retried POST, and takes precedence over `COLAB_CLI_REQUEST_TIMEOUT`. When omitted, behavior is unchanged. The `ReadTimeout` message now also suggests the flag.
 2026-12-06: Inverted `HIGH_MEM_ONLY_ACCELERATORS` into the `HIGH_MEM_MACHINES` allowlist (`NONE`, `T4`, `A100`) so any other accelerator defaults to omitting `shape=hm`.
 2026-12-06: Added `G4` and `H100` to `HIGH_MEM_ONLY_ACCELERATORS` so `--high-mem` resolves to `Shape.STANDARD` (omitting `shape=hm`) and prints the ignored notice instead of triggering HTTP 400 from `/tun/m/assign`.
 2026-12-04: Changed global `--public-api/--no-public-api` CLI option in `cli.py` to `Optional[bool] = None` so `settings.json`'s `use_public_api` takes effect whenever the flag and `COLAB_CLI_PUBLIC_API` are omitted (instead of being overridden to `False`).
@@ -73,6 +74,7 @@ and `v6e1` (case-insensitive). Anything else is rejected with the supported
 list before a VM is requested. Unknown values used to fall back silently to
 `A100`/`v6e1`, which turned a typo in an automation script into a real,
 billable allocation.
+- `colab new my-session --tpu v6e1 --assign-timeout 600` -> as above, with an HTTP timeout of 600 s for each assignment request (default: `COLAB_CLI_REQUEST_TIMEOUT` if set, else the session's own 120 s)
 
 ## Approach
 
@@ -114,6 +116,7 @@ end to end; mocked timeouts alone do not establish backend compatibility.
     - `nsa`: 1 (Standard flag observed in browser traces, typically for "next-gen session architecture").
     - `variant`: Selected from the list above.
     - `accelerator`: Selected from the list above.
+- **Timeout**: `--assign-timeout SECONDS` sets the HTTP timeout of the GET and the POST of `/tun/m/assign` (`Client.assign(timeout=...)`). It takes precedence over `COLAB_CLI_REQUEST_TIMEOUT` and covers each request of the allocation retries. Without either, no timeout is sent and google-auth's `AuthorizedSession` default of 120 s applies; a TPU assignment can take longer.
 - **State Persistence**: The response contains a `token` and potentially a backend URL or identifier. We will store this in a local JSON file (default `~/.config/colab-cli/sessions.json`), readable only by its owner (mode 0600).
     - Format: `{ "session_name": { "token": "...", "backend_url": "...", "hardware": "..." } }`
 
@@ -174,6 +177,8 @@ TDD is mandatory for all session management features.
 - **Test Case**: Verify `colab stop -s <missing>` prints a not-found error and exits with status 1 without calling unassign.
 - **Test Case**: Verify `colab stop -s <name> --all` prints an error to stderr and exits with status 2 without syncing or unassigning sessions.
 - **Test Case**: Verify that the path provided via `-c` is correctly passed to the authentication flow.
+- **Test Case**: Verify `Client.assign(timeout=600)` passes `timeout=600` to both the GET and the POST, and that without a timeout neither request carries one (`tests/test_client.py`).
+- **Test Case**: Verify `colab new --assign-timeout 600` calls `assign(..., timeout=600.0)` and plain `colab new` calls it with `timeout=None` (`tests/test_cli.py`).
 - **Mocking**: Use `unittest.mock` to intercept `requests.Session.request` and return simulated XSSI-prefixed JSON payloads matching the HAR traces.
 
 ### 2. State Store Validation
